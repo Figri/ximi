@@ -30,11 +30,15 @@ export async function summarizeLocal(){
  await loadLingSettings();const model=useLingSettings.getState().model,key=await getApiKey(model);if(!key)throw new Error('请先在灵的设定中填写模型密钥');const config=await loadCompanionConfig();
  const threads=(await readTable('ling_threads')).filter(t=>!t.deleted&&!t.archived&&!isGenerating(t.id));const ids=threads.map(t=>t.id);
  const raw=(await readTable('ling_messages')).filter(m=>ids.includes(m.thread_id)&&!m.deleted&&m.role!=='system'&&m.kind!=='morning'&&!m.incomplete&&m.status!=='failed'&&m.memory_digest_hash!==digestStamp(m)).sort((a,b)=>a.created_at.localeCompare(b.created_at)) as ChatMessage[];
- const liked=(await readTable('ling_sources')).filter(s=>s.liked&&!s.deleted);let count=0;
- for(let i=0;i<raw.length;i+=40){const batch=raw.slice(i,i+40),system=composePrompt(config,'当前时间：'+messageTime(new Date().toISOString(),config.timezone)+'；时区：'+config.timezone+'\n当前记忆：'+JSON.stringify(await memories()),'digest');const result=await requestCompanion(model,key,{...config,maxOutput:4096},[{role:'user',content:JSON.stringify({messages:batch,liked:liked.filter(s=>s.message_ids.some((id:string)=>batch.some(m=>m.id===id)))})}],system);const items=parseDigest(result.text);
- const stillHere=(await readTable('ling_messages')).filter(m=>batch.some(b=>b.id===m.id&&digestStamp(b)===digestStamp(m))&&!m.deleted);if(stillHere.length!==batch.length)continue;await acceptMemories(items,stillHere as ChatMessage[]);count+=items.length;
- for(const source of batch){const current=(await readTable('ling_messages')).find(m=>m.id===source.id&&!m.deleted);if(current&&digestStamp(current)===digestStamp(source))await put('ling_messages',{...current,memory_digest_hash:digestStamp(source)});}
- await put('ling_usage',{id:`digest:${Date.now()}:${i}`,created_at:new Date().toISOString(),kind:'digest',...result.usage});
+ const liked=(await readTable('ling_sources')).filter(s=>s.liked&&!s.deleted);let count=0,failed=0,firstError='';
+ for(let i=0;i<raw.length;i+=40){const batch=raw.slice(i,i+40);
+  try{const system=composePrompt(config,'当前时间：'+messageTime(new Date().toISOString(),config.timezone)+'；时区：'+config.timezone+'\n当前记忆：'+JSON.stringify(await memories()),'digest');const result=await requestCompanion(model,key,{...config,maxOutput:4096},[{role:'user',content:JSON.stringify({messages:batch,liked:liked.filter(s=>s.message_ids.some((id:string)=>batch.some(m=>m.id===id)))})}],system);const items=parseDigest(result.text);
+  const stillHere=(await readTable('ling_messages')).filter(m=>batch.some(b=>b.id===m.id&&digestStamp(b)===digestStamp(m))&&!m.deleted);if(stillHere.length!==batch.length)continue;await acceptMemories(items,stillHere as ChatMessage[]);count+=items.length;
+  for(const source of batch){const current=(await readTable('ling_messages')).find(m=>m.id===source.id&&!m.deleted);if(current&&digestStamp(current)===digestStamp(source))await put('ling_messages',{...current,memory_digest_hash:digestStamp(source)});}
+  await put('ling_usage',{id:`digest:${Date.now()}:${i}`,created_at:new Date().toISOString(),kind:'digest',...result.usage});}
+  catch(e){failed+=batch.length;if(!firstError)firstError=e instanceof Error?e.message:String(e);}
  }
- await archiveDigestedThreads(ids);const pending=(await readTable('ling_threads')).some(t=>ids.includes(t.id)&&!t.deleted&&!t.archived);if(pending&&raw.length)return `已整理${count}条记忆，有新修改的对话保持未归档`;return raw.length?`已整理${count}条记忆，未归档对话已处理`:'没有新的内容需要整理';
+ await archiveDigestedThreads(ids);const pendingCount=(await readTable('ling_threads')).filter(t=>ids.includes(t.id)&&!t.deleted&&!t.archived).length;
+ if(failed)return `已整理${count}条记忆；有${failed}条消息没整理成功（${firstError}），剩${pendingCount}个对话未归档，可再点一次继续`;
+ if(pendingCount&&raw.length)return `已整理${count}条记忆，有新修改的对话保持未归档`;return raw.length?`已整理${count}条记忆，未归档对话已处理`:'没有新的内容需要整理';
 }
