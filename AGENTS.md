@@ -28,3 +28,14 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v57.0.0/ before 
 - 文档不提交进这个仓库（仓库是公开的），只存 Notion。
 - 要用 Notion 连接器。会话里没有 Notion 工具时，交付说明里写明「这份还没存进需求文档库」，下次有 Notion 的会话补上。
 - 规则原文在 Notion「📐 系统规则」第 4 节，两边说法不一样时以那页为准。
+
+# 在手机上直接改（DSH Go + 本机 Android 环境）
+
+她日常在手机 App 里提需求，代理在这台手机上改代码、验证、发布，她只在手机里验收。
+
+- 代码在 `~/ximi`（= 会话工作区的 `ximi/`），`node_modules` 已装好；分支、发布方式、验收纪律同上。
+- 本机能跑的校验：`npx tsc --noEmit`、`npm test`（181 项）、`npx expo export --platform web`、`node tests/*-ui.mjs`。Playwright 的 Chromium 和系统库都装好了，直接跑，不用再 `playwright install`。
+- 本机跑不了 `expo export --platform android`：`hermes-compiler` 只带 linux64 的 hermesc，手机是 aarch64，会报 `Syntax error: word unexpected (expecting ")")`。Hermes/Android 打包只在 GitHub Actions 里发生，所以 push 完必须盯 CI 结果，别把「本地 web 打包通过」当成发布成功。
+- 推送凭据已存在本机（`~/.config/ximi/git-credentials`，权限 600，git 的 credential.helper 指向它），`git push origin claude/clever-einstein-4j55to` 就会触发自动发布；只有 `.md` 改动的 push 不会触发。
+- 她在手机上确认：App「其他 → 版本信息 → 更新时间」= 这次更新的创建时间；「检查更新 → 现在重启」能拉到最新。
+- 这台手机的会话没有 Notion 连接器：需求文档只能先全文写在聊天里，交付时注明「还没存进需求文档库」。
