@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { readTable, uuid } from '../lib/localdb';
 import { put, favorites } from '../lib/ling/repository';
 import { diaries, saveDiary, loadShortMemory, saveShortMemory, loadLongMemory, saveLongMemory, rollbackLongMemory, clipText, SHORT_DIARY_LIMIT, SHORT_MEMORY_LIMIT, LONG_MEMORY_LIMIT, type DiaryEntry } from '../lib/ling/memoryStore';
-import { ensureDailyMemory } from '../lib/ling/daily';
+import { ensureDailyMemory, dailyLog } from '../lib/ling/daily';
 import type { Favorite } from '../lib/ling/repository';
 import { LingLockGate } from '../components/ling/LingLockGate';
 import { Reader } from '../components/ling/Editor';
@@ -28,7 +28,7 @@ function MemoryPage() {
     const [notice, setNotice] = useState('');
     const [busy, setBusy] = useState(false);
     const [version, setVersion] = useState(0);
-    useEffect(() => { ensureDailyMemory().then(m => { if (m) setNotice(m); }).catch(() => {}); }, []);
+    useEffect(() => { ensureDailyMemory().then(m => { if (m) setNotice(m); }).catch(() => {}); dailyLog().then(log => { if (log?.error) setNotice(`上次整理时收藏补元数据出错：${log.error}`); }).catch(() => {}); }, []);
     const digest = async () => { setBusy(true); try { const m = await ensureDailyMemory(); setNotice(m ?? '今天（昨天）已经整理过了'); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } };
     return <SafeAreaView style={s.page} edges={['top', 'bottom']}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
         <View style={s.header}><Pressable onPress={() => router.back()}><Text style={s.link}>‹ 返回</Text></Pressable><Text style={s.title}>灵的记忆</Text><Pressable testID="ling-memory-digest" disabled={busy} onPress={digest}><Text style={s.link}>{busy ? '整理中…' : '立即整理'}</Text></Pressable></View>
@@ -51,7 +51,7 @@ function FavoritesTab({ version }: { version: number }) {
     const list = items.filter(f => !query.trim() || [f.title, f.summary, f.category, f.text].some(x => String(x ?? '').includes(query.trim())));
     return <View>
         <TextInput testID="ling-memory-search" style={s.single} placeholder="搜索收藏" value={query} onChangeText={setQuery} />
-        {list.map(f => <View key={f.id} style={s.card}><Pressable onPress={() => setReader({ title: f.title || '收藏', text: f.text })}><Text style={s.label}>{f.title || f.text.slice(0, 30)}</Text>{f.summary ? <Text style={s.secondary}>{f.summary}</Text> : null}{f.category ? <Text style={s.tiny}>{f.category}</Text> : null}</Pressable></View>)}
+        {list.map(f => <View key={f.id} style={s.card}><Pressable onPress={() => setReader({ title: f.title || '收藏', text: f.text })}><Text style={s.label}>{f.title || f.text.slice(0, 30)}</Text>{f.summary ? <Text style={s.secondary}>{f.summary}</Text> : null}{f.category ? <Text style={s.tiny}>{f.category}</Text> : null}{Array.isArray(f.keywords) && f.keywords.length ? <Text style={s.tiny}>关键词：{f.keywords.join(' · ')}</Text> : null}</Pressable></View>)}
         {!list.length ? <Text style={s.secondary}>还没有收藏。聊天里点消息下面的「收藏」，就会出现在这里。</Text> : null}
         <Reader visible={!!reader} title={reader?.title ?? ''} text={reader?.text ?? ''} onClose={() => setReader(null)} />
     </View>;
