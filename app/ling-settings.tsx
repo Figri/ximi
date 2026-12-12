@@ -88,6 +88,7 @@ function Settings() {
                 <View style={s.card}><Pressable testID="ling-preview" onPress={() => run(async () => { const p = await prepareChat(await currentThread(), undefined, config); setPreview(p.system + '\n\n【本次近期对话】\n' + JSON.stringify(p.history, null, 2)); })}><Text style={s.link}>查看实际提示词与近期对话</Text></Pressable></View>
             </> : null}
             {tab === 'prompt' ? <>
+                <View style={s.card}><View style={s.row}><Text style={s.label}>聊天时注入记忆</Text><Switch testID="ling-memory-injection" value={config.memoryInjection} onValueChange={memoryInjection => update({ memoryInjection })} /></View><Text style={s.secondary}>关掉后，灵不再读日记、短期、长期记忆，只用人设和系统提示词。开启时记忆追加在提示词后面，不覆盖人设。</Text></View>
                 <View style={s.card}><Text style={s.label}>早报时区</Text><TextInput testID="ling-timezone" style={s.single} value={config.timezone} onChangeText={timezone => update({ timezone })} /></View>
                 {field('memoryInstructions', '聊天中的主动记忆说明')}{field('digestInstructions', '记忆整理提示词')}{field('morningInstructions', '情感早报提示词')}
                 <View style={s.card}><Text style={s.label}>近期对话预算（估算token，不裁剪原文）</Text><TextInput style={s.single} keyboardType="number-pad" value={String(config.contextBudget)} onChangeText={v => update({ contextBudget: Number(v) })} /><Text style={s.label}>单次回复最大输出token</Text><TextInput style={s.single} keyboardType="number-pad" value={String(config.maxOutput)} onChangeText={v => update({ maxOutput: Number(v) })} /></View>

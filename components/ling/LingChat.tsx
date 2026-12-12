@@ -10,6 +10,7 @@ import {Editor,Reader} from './Editor';
 import {addChatMessage,currentThread,deleteChatMessage,deleteThread,editChatMessage,listThreads,newThread,renameThread,setGenerating,threadMessages,toggleReply,toggleThreadFlag,truncateThreadAfter,type Thread} from '../../lib/ling/repository';
 import {useCompanionEvents} from '../../lib/ling/events';
 import {sendToLing,summarizeLocal} from '../../lib/ling/service';
+import {ensureDailyMemory} from '../../lib/ling/daily';
 import {loadCompanionConfig} from '../../lib/ling/config';
 import {messageTime,stripReplyClock,type ChatMessage} from '../../lib/ling/core';
 import {beginChat,endChat,syncCompanion} from '../../lib/ling/cloud';
@@ -23,7 +24,7 @@ function ChatRoom(){
  const toBottom=(animated=false)=>{follow.current=true;setAway(false);list.current?.scrollToEnd({animated});};
  const refresh=useCallback(async()=>{const seq=++refreshSeq.current,id=selected.current?.id,all=await listThreads();let t=all.find(t=>t.id===id)??await currentThread();if(!t)return;const messages=await threadMessages(t.id,limit);if(seq!==refreshSeq.current)return;selected.current=t;setThread(t);setRows(messages);},[limit]);
  useEffect(()=>{refresh().catch(e=>setError(e.message));},[version,refresh]);
- useFocusEffect(useCallback(()=>{let live=true;follow.current=true;loadCompanionConfig().then(c=>{if(live)setTimezone(c.timezone);});currentThread().then(async t=>{if(!live)return;if(!selected.current||selected.current.id!==t.id){selected.current=t;setThread(t);await refresh();}await syncCompanion().catch(()=>{});const target=await AsyncStorage.getItem('ling_notification_thread_v1');if(target&&live){await AsyncStorage.removeItem('ling_notification_thread_v1');const t=(await listThreads()).find(t=>t.id===target);if(t)await choose(t);}else if(live&&!requestBusy.current){const latest=await currentThread();if(latest.id!==selected.current?.id)await choose(latest);}if(live)requestAnimationFrame(()=>toBottom());});return()=>{live=false;};},[]));
+ useFocusEffect(useCallback(()=>{let live=true;follow.current=true;ensureDailyMemory().catch(()=>{});loadCompanionConfig().then(c=>{if(live)setTimezone(c.timezone);});currentThread().then(async t=>{if(!live)return;if(!selected.current||selected.current.id!==t.id){selected.current=t;setThread(t);await refresh();}await syncCompanion().catch(()=>{});const target=await AsyncStorage.getItem('ling_notification_thread_v1');if(target&&live){await AsyncStorage.removeItem('ling_notification_thread_v1');const t=(await listThreads()).find(t=>t.id===target);if(t)await choose(t);}else if(live&&!requestBusy.current){const latest=await currentThread();if(latest.id!==selected.current?.id)await choose(latest);}if(live)requestAnimationFrame(()=>toBottom());});return()=>{live=false;};},[]));
  useEffect(()=>{if(!thread)return;const rev=++draftRevision.current;AsyncStorage.getItem(`ling_draft:${thread.id}`).then(text=>{if(rev===draftRevision.current)setInput(text??'');});follow.current=true;setAway(false);setLimit(50);requestAnimationFrame(()=>toBottom());},[thread?.id]);
  useEffect(()=>()=>controller.current?.abort(),[]);
  function changeInput(text:string){setInput(text);if(!text)setInputHeight(42);draftRevision.current++;if(selected.current)AsyncStorage.setItem(`ling_draft:${selected.current.id}`,text).catch(()=>{});}

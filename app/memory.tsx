@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { readTable, uuid } from '../lib/localdb';
 import { put, favorites } from '../lib/ling/repository';
-import { diaries, saveDiary, loadShortMemory, saveShortMemory, loadLongMemory, saveLongMemory, rollbackLongMemory, clipText, SHORT_MEMORY_LIMIT, LONG_MEMORY_LIMIT, type DiaryEntry } from '../lib/ling/memoryStore';
+import { diaries, saveDiary, loadShortMemory, saveShortMemory, loadLongMemory, saveLongMemory, rollbackLongMemory, clipText, SHORT_DIARY_LIMIT, SHORT_MEMORY_LIMIT, LONG_MEMORY_LIMIT, type DiaryEntry } from '../lib/ling/memoryStore';
 import { ensureDailyMemory } from '../lib/ling/daily';
 import type { Favorite } from '../lib/ling/repository';
 import { LingLockGate } from '../components/ling/LingLockGate';
@@ -64,7 +64,11 @@ function DiaryTab({ version }: { version: number }) {
     const now = new Date();
     const y = String(now.getFullYear()), m = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const list = items.slice().reverse().filter(d => range === 'all' ? true : range === 'year' ? d.date.startsWith(y) : d.date.startsWith(m));
+    const shorts = items.filter(d => String(d.short ?? '').trim()); let truncated = 0, total = 0, kept = 0;
+    for (let i = shorts.length - 1; i >= 0; i--) { const len = Array.from(shorts[i].short.trim()).length; if (total > 0 && total + len > SHORT_DIARY_LIMIT) break; kept++; total += len; }
+    truncated = shorts.length - kept;
     return <View>
+        {truncated > 0 ? <Text style={s.notice}>短日记累计太长，聊天时只注入最近的，最早 {truncated} 天的日记会省略。</Text> : null}
         <View style={s.row}><View style={s.wrap}>{(['short', 'detail'] as const).map(v => <Pressable key={v} testID={`ling-diary-view-${v}`} style={[s.chip, view === v && s.chipOn]} onPress={() => setView(v)}><Text style={s.link}>{v === 'short' ? '短日记' : '详细日记'}</Text></Pressable>)}</View></View>
         <View style={s.row}><View style={s.wrap}>{([['all', '全部'], ['year', '今年'], ['month', '本月']] as const).map(([v, label]) => <Pressable key={v} testID={`ling-diary-range-${v}`} style={[s.chip, range === v && s.chipOn]} onPress={() => setRange(v)}><Text style={s.link}>{label}</Text></Pressable>)}</View></View>
         {list.map(d => <View key={d.id} style={s.card}><Text style={s.label}>{d.date}</Text><Text selectable style={s.text}>{view === 'short' ? (d.short || '（这天的短日记还没写）') : (d.detail || '（这天的详细日记还没写）')}</Text></View>)}
