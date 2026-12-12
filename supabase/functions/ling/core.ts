@@ -54,6 +54,8 @@ export interface CompanionConfig {
     background: boolean;
     memoryCategories:MemoryCategory[];
     materialInstructions:string;
+    /** 记忆注入开关：关掉后不追加日记/短期/长期记忆 */
+    memoryInjection:boolean;
 }
 export const DEFAULT_MEMORY_INSTRUCTIONS = '发现值得长期记住的明确事实、偏好、约定时，可在自然回复末尾附 <ling-memory>{"items":[{"text":"简短事实","kind":"core或episode或agreement或state","date":"约定日期YYYY-MM-DD，可省略","authority":"explicit或inferred"}],"artifact":{"type":"chat或letter或script","title":"本次内容标题"}}</ling-memory>。无新信息可省略。只记录有来源的内容，剧情不当现实，推断用inferred。更新已知记忆时可传id（records里的记忆ID），约定完成或取消时传status=done或cancelled，禁止把已完成/取消的约定继续当有效。不要在自然回复中复述这些格式说明。';
 export const DEFAULT_DIGEST_INSTRUCTIONS = '整理本次新增聊天与喜欢标记，提取有来源的关系事实、偏好、共同经历、近期状态和约定。喜欢的优先检查，但不把喜欢等同认可所有内容。原文不改写。仅输出JSON：{"items":[{"text":"记忆","kind":"core或episode或agreement或state","date":"约定日期，可省略","source_ids":["原消息ID"],"authority":"explicit或inferred"}]}。更新已有记忆使用其id，约定完成/取消用status=done/cancelled；没有新事实可返回空数组。不编造，不把剧本当真实经历，不改写用户人设。';

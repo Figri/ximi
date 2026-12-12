@@ -15,11 +15,16 @@ export interface Thread {
     day?: string;
     deleted?:boolean;
     memory_archived_at?:string;
+    pinned?: boolean;
+    favorite?: boolean;
 }
 export interface Favorite extends Source {
     source_id: string;
+    summary?: string;
+    keywords?: string[];
+    category?: string;
 }
-export const LING_TABLES = ['ling_threads', 'ling_messages', 'ling_message_versions', 'ling_memories', 'ling_memory_versions', 'ling_sources', 'ling_favorites', 'ling_usage', 'ling_daily_jobs'] as const;
+export const LING_TABLES = ['ling_threads', 'ling_messages', 'ling_message_versions', 'ling_memories', 'ling_memory_versions', 'ling_sources', 'ling_favorites', 'ling_usage', 'ling_daily_jobs', 'ling_diary', 'ling_short_memory', 'ling_long_memory'] as const;
 const generating=new Set<string>();export function setGenerating(id:string,value:boolean){if(value)generating.add(id);else generating.delete(id);}export function isGenerating(id:string){return generating.has(id);}
 let chain: Promise<any> = Promise.resolve();
 export function serial<T>(fn: () => Promise<T>): Promise<T> { const p = chain.catch(() => { }).then(fn); chain = p; return p; }
@@ -47,8 +52,9 @@ async function indexLegacy() { if (await AsyncStorage.getItem('ling_sources_migr
     return; const messages = await readTable('ling_messages'); const existing = new Set((await readTable('ling_sources')).map(s => s.id)); const sources = messages.filter(m => m.role === 'assistant' && !m.deleted && !existing.has(sourceId(m as ChatMessage))).map(m => ({ id: sourceId(m as ChatMessage), text: m.content, title: clipText(m.content,28), type: /亲爱的.*[：:]|写给.*的信|此致|一封信/.test(m.content) ? 'letter' : /剧本|第[一二三四五六七八九十\d]+幕/.test(m.content) ? 'script' : 'chat', created_at: m.created_at, updated_at: m.created_at, message_ids: [m.id], liked: !!m.liked, favorite: !!m.favorite })); if (sources.length)
     await mergeRows('ling_sources', sources); await AsyncStorage.setItem('ling_sources_migrated_v1', '1'); }
 export async function currentThread(): Promise<Thread> { await initializeCompanion(); const id = await AsyncStorage.getItem('ling_active_thread_v1'); const all = await readTable('ling_threads'); const t=all.find(t=>t.id===id&&!t.deleted)??all.filter(t=>!t.deleted).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];return t as Thread??await newThread(); }
-export async function newThread(title = '和灵聊天', carry: ChatMessage[] = [], parent?: Thread, day?: string): Promise<Thread> { const now = new Date().toISOString(); const t = await put('ling_threads', { id: uuid(), title, carry, parent_id: parent?.id, day, created_at: now, archived: false }); await AsyncStorage.setItem('ling_active_thread_v1', t.id); return t; }
-export async function listThreads() { await initializeCompanion(); return (await readTable('ling_threads')).filter(t=>!t.deleted).sort((a, b) => b.created_at.localeCompare(a.created_at)) as Thread[]; }
+export async function newThread(title = '', carry: ChatMessage[] = [], parent?: Thread, day?: string): Promise<Thread> { const now = new Date().toISOString(); const cfg = await loadCompanionConfig(); const today = dayInZone(new Date(), cfg.timezone, 5); const n = (await readTable('ling_threads')).filter(t => !t.deleted && t.day === today).length + 1; const autoTitle = `${today.slice(5, 7)}/${today.slice(8, 10)}-${n}`; const t = await put('ling_threads', { id: uuid(), title: title?.trim() || autoTitle, carry, parent_id: parent?.id, day: day ?? today, created_at: now, archived: false }); await AsyncStorage.setItem('ling_active_thread_v1', t.id); return t; }
+export async function listThreads() { await initializeCompanion(); return (await readTable('ling_threads')).filter(t=>!t.deleted).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.created_at.localeCompare(a.created_at)) as Thread[]; }
+export async function toggleThreadFlag(id: string, flag: 'pinned' | 'favorite') { return serial(async () => { const t = (await readTable('ling_threads')).find(t => t.id === id && !t.deleted); if (!t) return false; const value = !t[flag]; await put('ling_threads', { ...t, [flag]: value }); return value; }); }
 export async function threadMessages(id: string, limit = 60): Promise<ChatMessage[]> { const r = await db.from('ling_messages').select('*').eq('thread_id', id).order('created_at', { ascending: false }).limit(limit); if (r.error)
     throw new Error(r.error.message); return (r.data ?? []).reverse().filter((m: any) => !m.deleted); }
 export async function addChatMessage(row: Partial<ChatMessage> & Pick<ChatMessage, 'role' | 'content'>) { const t=row.thread_id??(await currentThread()).id;const thread=(await readTable('ling_threads')).find(t0=>t0.id===t);if(thread?.deleted)throw new Error('该对话已删除');const m=await put('ling_messages',{id:row.id??uuid(),created_at:new Date().toISOString(),kind:'chat',status:'sent',...row,thread_id:t});await touchThread(t);return m;}
