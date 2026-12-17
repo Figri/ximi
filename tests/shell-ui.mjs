@@ -1,0 +1,98 @@
+import { chromium, expect } from '@playwright/test';
+import { createServer } from 'node:http';
+import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import assert from 'node:assert/strict';
+
+const root = resolve(process.env.XIMI_DIST || 'dist');
+const shots = mkdtempSync(resolve(tmpdir(), 'ximi-shell-'));
+const types = { '.js':'text/javascript', '.html':'text/html', '.png':'image/png' };
+const server = createServer((req,res) => {
+  let file = resolve(root, '.' + new URL(req.url,'http://localhost').pathname);
+  if (!file.startsWith(root + sep) || !existsSync(file) || !extname(file)) file = resolve(root,'index.html');
+  res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
+  res.end(readFileSync(file));
+});
+await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+const origin = 'http://127.0.0.1:'+server.address().port;
+const browser = await chromium.launch({headless:true,executablePath:process.env.XIMI_TEST_CHROMIUM || undefined,args:['--no-sandbox']});
+const errors=[];
+const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true,timezoneId:'Asia/Shanghai'});
+await page.route(/^https?:\/\//, route=>route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+page.on('pageerror',e=>errors.push(e.message));
+page.setDefaultTimeout(5500);
+const id=key=>page.locator('[data-testid="'+key+'"]:visible').first();
+const tab=name=>page.getByRole('tab',{name,exact:true});
+const shot=async name=>page.screenshot({path:resolve(shots,name+'.png')});
+try {
+  await page.goto(origin);
+  await expect(id('life-search')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveText(['生活','时间','事项','日记','分析']);
+  await shot('life');
+  await id('open-profile').click();
+  await expect(id('theme-clean')).toHaveAttribute('aria-checked','true');
+  await id('theme-magazine').click();
+  await expect(id('theme-magazine')).toHaveAttribute('aria-checked','true');
+  await page.reload();
+  await expect(id('theme-magazine')).toHaveAttribute('aria-checked','true');
+  await shot('magazine');
+  await id('theme-cat').click();
+  await expect(id('theme-cat')).toHaveAttribute('aria-checked','true');
+  await id('notes-likes').click();
+  await id('notes-input').fill('验收资料 · 窗前听雨');
+  await id('notes-save').click();
+  await expect(id('notes-input')).not.toBeVisible();
+  await page.reload();
+  await expect(id('theme-cat')).toHaveAttribute('aria-checked','true');
+  await id('notes-likes').click();
+  await expect(id('notes-input')).toHaveValue('验收资料 · 窗前听雨');
+  await id('notes-input').fill('取消这一条');
+  await id('notes-cancel').click();
+  await id('notes-likes').click();
+  await expect(id('notes-input')).toHaveValue('验收资料 · 窗前听雨');
+  await id('notes-cancel').click();
+  await shot('cat');
+  await id('check-update').scrollIntoViewIfNeeded();
+  await expect(id('check-update')).toBeInViewport();
+  await id('profile-today').click();
+  await expect(id('os-reviews')).toBeVisible();
+  console.log('✓ 我的 · 主题持久化、档案保存及取消、滚动、旧今日入口');
+  for(const name of ['生活','时间','事项','日记','分析']) {
+    await tab(name).click();
+    await expect(tab(name)).toHaveAttribute('aria-selected','true');
+    await expect(id('quick-life')).toBeVisible();
+    await expect(id('open-profile')).toBeVisible();
+    await shot(name);
+    await id('open-profile').click();
+    await expect(id('theme-cat')).toHaveAttribute('aria-checked','true');
+    await id('profile-back').click();
+    await expect(tab(name)).toHaveAttribute('aria-selected','true');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  }
+  console.log('✓ 五个标签页、返回路径、360px 视图');
+  await id('quick-life').click();
+  await id('life-input').fill('验收 · 跨页面记录');
+  await id('life-save').click();
+  await expect(id('life-input')).not.toBeVisible();
+  if(await id('life-back').isVisible()) await id('life-back').click();
+  await expect(tab('分析')).toHaveAttribute('aria-selected','true');
+  await tab('生活').click();
+  await expect(page.getByText('验收 · 跨页面记录',{exact:true}).first()).toBeVisible();
+  await id('open-profile').click();
+  await id('open-gpt-data').click();
+  await expect(page).toHaveURL(/\/gpt-data/);
+  await id('gpt-data-back').click();
+  await id('open-private-backup').click();
+  await expect(page).toHaveURL(/\/private-backup/);
+  assert.deepEqual(errors,[]);
+  console.log('✓ 随手记录跨页面保存、ChatGPT 与本机备份入口');
+} catch(e) {
+  console.error(page.url(),errors,(await page.locator('body').innerText()).slice(0,750));
+  await shot('failure');
+  throw e;
+} finally {
+  console.log('Shell shots',shots);
+  await browser.close();
+  server.close();
+}

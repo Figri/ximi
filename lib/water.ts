@@ -6,8 +6,6 @@ import { cupsOnDay, type WaterEntry } from './waterPlan';
 
 const K_LOG = 'water_log_v1';
 const K_SETTINGS = 'water_settings_v1';
-/** 只留最近这么多天，够周回顾用 */
-const KEEP_DAYS = 120;
 
 export interface WaterSettings {
   remind: boolean;
@@ -24,8 +22,8 @@ export async function loadWater(): Promise<WaterEntry[]> {
 }
 
 async function saveWater(list: WaterEntry[]): Promise<void> {
-  const since = Date.now() - KEEP_DAYS * 24 * 3600 * 1000;
-  await AsyncStorage.setItem(K_LOG, JSON.stringify(list.filter((e) => new Date(e.at).getTime() >= since)));
+  // 保留已有历史，年度统计需要更早的饮水记录。
+  await AsyncStorage.setItem(K_LOG, JSON.stringify(list));
 }
 
 let chain: Promise<unknown> = Promise.resolve();

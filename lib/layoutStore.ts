@@ -16,6 +16,7 @@ export const useLayoutStore = create<LayoutStoreState>((set) => ({
 export function routeForFeature(key: string): string {
   const f = FEATURE_BY_KEY[key];
   if (!f) return '/';
-  if (useLayoutStore.getState().topKeys.includes(key)) return f.route;
+  if (key === 'today' || key === 'transcribe') return f.otherRoute;
+  if (f.fixed || useLayoutStore.getState().topKeys.includes(key)) return f.route;
   return `/page/${key}`;
 }

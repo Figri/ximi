@@ -3,5 +3,14 @@
   "compilerOptions": {
     "strict": true
   },
-  "exclude": ["node_modules", "supabase/functions"]
+  "exclude": [
+    "node_modules",
+    "supabase/functions",
+    "dist",
+    "dist-*",
+    ".baseline-cache",
+    ".baseline-browser",
+    ".expo-state",
+    ".expo-analysis-state"
+  ]
 }

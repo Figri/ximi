@@ -1,5 +1,5 @@
 import type { TimeCategory, TimeLog, TimeTag } from '../types';
-import { genId, loadCategories, loadLogs, loadTags, saveCategories, saveLogs, saveTags } from './timelogLocal';
+import { genId, loadCategories, loadLogs, loadTags, mutateTimeLogs, saveCategories, saveTags } from './timelogLocal';
 import { enqueueSync } from './timelogSync';
 
 export const DEFAULT_CATEGORIES = [
@@ -73,7 +73,6 @@ export async function addLog(entry: {
   source?: 'manual' | 'chat';
   points?: number | null;
 }): Promise<TimeLog> {
-  const all = await loadLogs();
   const newLog: TimeLog = {
     id: genId(),
     category_id: entry.category_id,
@@ -85,7 +84,7 @@ export async function addLog(entry: {
     created_at: new Date().toISOString(),
     points: entry.points ?? null,
   };
-  await saveLogs([...all, newLog]);
+  await mutateTimeLogs(all => ({rows: [...all, newLog], value: undefined}));
   enqueueSync({ table: 'time_logs', op: 'upsert', row: newLog });
   return newLog;
 }
@@ -94,20 +93,17 @@ export async function updateLog(
   id: string,
   patch: Partial<Pick<TimeLog, 'category_id' | 'start_time' | 'end_time' | 'description' | 'tag_ids' | 'points'>>
 ): Promise<void> {
-  const all = await loadLogs();
-  let updated: TimeLog | null = null;
-  const next = all.map((l) => {
-    if (l.id !== id) return l;
-    updated = { ...l, ...patch };
-    return updated;
+  const updated = await mutateTimeLogs(all => {
+    const old = all.find(l => l.id === id);
+    if (!old) return { rows: all, value: null };
+    const next = { ...old, ...patch };
+    return { rows: all.map(l => l.id === id ? next : l), value: next };
   });
-  await saveLogs(next);
   if (updated) enqueueSync({ table: 'time_logs', op: 'upsert', row: updated });
 }
 
 export async function deleteLog(id: string): Promise<void> {
-  const all = await loadLogs();
-  await saveLogs(all.filter((l) => l.id !== id));
+  await mutateTimeLogs(all => ({rows: all.filter(l => l.id !== id), value: undefined}));
   enqueueSync({ table: 'time_logs', op: 'delete', row: { id } });
 }
 

@@ -262,6 +262,7 @@ export interface TodoCategory {
 
 export interface TodoItem {
   id: string;
+  inbox?: boolean; // 收集箱想法尚未安排，不参与日期和提醒
   content: string;
   category_id: string | null;
   important: boolean;

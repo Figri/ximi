@@ -16,6 +16,7 @@
     "expo-splash-screen": "~57.0.9",
     "expo-status-bar": "~57.0.1",
     "expo-updates": "~57.0.23",
+    "fflate": "0.8.2",
     "react": "19.2.3",
     "react-dom": "^19.2.3",
     "react-native": "0.86.3",
@@ -53,7 +54,16 @@
     "test:ling": "node tests/ling.test.mjs && node tests/ling-backend.test.mjs && node tests/ling-memory-v2.test.mjs",
     "test:ling-ui": "node tests/ling-ui.mjs && node tests/ling-sync-ui.mjs",
     "test:transcription": "node tests/transcription.test.mjs && python tests/transcription-worker.test.py",
-    "test:transcription-ui": "node tests/transcription-ui.mjs"
+    "test:transcription-ui": "node tests/transcription-ui.mjs",
+    "test:rebuild-ui": "node tests/rebuild-foundation-ui.mjs",
+    "test:rebuild": "node tests/rebuild-foundation.test.mjs",
+    "test:life-ui": "node tests/life-journal-ui.mjs",
+    "test:life": "node tests/life-journal.test.mjs",
+    "test:private-data": "node tests/private-data.test.mjs",
+    "test:private-data-ui": "node tests/private-data-ui.mjs",
+    "test:analysis": "node tests/life-analysis-model.test.mjs",
+    "test:analysis-ui": "node tests/life-analysis-ui.mjs",
+    "test:shell-ui": "node tests/shell-ui.mjs"
   },
   "private": true
 }

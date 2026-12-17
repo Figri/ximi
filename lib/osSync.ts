@@ -8,6 +8,7 @@ import { fingerprint, type CloudRecord, type RecordKind, type SyncItem } from '.
 
 const META = 'os_sync_meta_v1';
 const BINDING = 'os_sync_owner_v1';
+const PAUSED = 'os_sync_user_paused_v1';
 export const SYNC_RESTORE_BLOCK = 'os_sync_restore_block_v1';
 interface Base { item: SyncItem; version: number }
 interface Pending { item: SyncItem; version: number; operation: string }
@@ -17,10 +18,11 @@ interface Meta {
   cursor: Record<RecordKind, number>; lastSuccess?: string; error?: string;
 }
 const keyOf = (r: Pick<SyncItem, 'kind' | 'id'>) => `${r.kind}:${r.id}`;
-export async function syncStatus(): Promise<{ lastSuccess?: string; error?: string; connected: boolean }> {
+export async function syncStatus(): Promise<{ lastSuccess?: string; error?: string; connected: boolean; paused: boolean; restoreBlocked: boolean; conflict: boolean }> {
   const raw = await AsyncStorage.getItem(META);
   const m: Meta | null = raw ? JSON.parse(raw) : null;
-  return { lastSuccess: m?.lastSuccess, error: m?.error, connected: !!(await AsyncStorage.getItem(BINDING)) };
+  const [owner, paused, restored, conflict] = await Promise.all([BINDING, PAUSED, SYNC_RESTORE_BLOCK, 'os_sync_conflict_v1'].map(key=>AsyncStorage.getItem(key)));
+  return { lastSuccess: m?.lastSuccess, error: m?.error, connected: !!owner, paused: !!paused, restoreBlocked: !!restored, conflict: !!conflict };
 }
 async function save(m: Meta) { await AsyncStorage.setItem(META, JSON.stringify(m)); }
 
@@ -104,7 +106,15 @@ export function syncOs(): Promise<void> {
   running = run().finally(() => { running = null; });
   return running;
 }
+async function assertNotPaused() {
+  if (await AsyncStorage.getItem(PAUSED)) throw new Error('已暂停云同步');
+}
+export async function pauseOsSync(): Promise<void> {
+  await AsyncStorage.setItem(PAUSED, '1');
+  await running?.catch(() => {});
+}
 async function run() {
+  await assertNotPaused();
   // A restored old snapshot must never be interpreted as a new user edit.
   if (await AsyncStorage.getItem(SYNC_RESTORE_BLOCK)) throw new Error('恢复备份后云同步已暂停，需先核对云端与本地数据');
   const cloud = osCloud();
@@ -118,6 +128,7 @@ async function run() {
   if (m.owner !== owner) throw new Error('同步账号不匹配');
   try {
     if (await AsyncStorage.getItem('os_sync_conflict_v1')) throw new Error('存在未解决的版本冲突，两份内容已保留，同步已暂停');
+    await assertNotPaused();
     if (m.incoming) await applyIncoming(m);
     if (m.pending) await pushPending(m);
     const local = await collect();
@@ -127,6 +138,7 @@ async function run() {
       if (!current.has(key) && !b.item.deleted) local.push({ ...b.item, deleted: true });
     }
     for (const item of local) {
+      await assertNotPaused();
       const base = m.base[keyOf(item)];
       if (base && fingerprint(base.item) === fingerprint(item)) continue;
       m.pending = { item, version: base?.version ?? 0, operation: uuid() };
@@ -135,10 +147,12 @@ async function run() {
     }
     for (const kind of ['fragment', 'review'] as const) {
       for (;;) {
+        await assertNotPaused();
         const { data, error: readError } = await cloud.rpc('ximi_read_records', { p_kind: kind, p_after: m.cursor[kind], p_limit: 100 });
         if (readError) throw new Error(readError.message);
         const records = data as CloudRecord[];
         for (const r of records) {
+          await assertNotPaused();
           // Durable inbox closes the crash window between applying a cloud row
           // and recording its baseline. Replays happen before collecting uploads.
           m.incoming = { kind, record: r };
@@ -170,8 +184,9 @@ export async function enableOsSync(): Promise<void> {
     await AsyncStorage.setItem('os_before_cloud_v1', json);
     await AsyncStorage.setItem(BINDING, user.id);
   }
+  await AsyncStorage.removeItem(PAUSED);
   await syncOs();
 }
 export async function syncOsIfEnabled(): Promise<void> {
-  if (await AsyncStorage.getItem(BINDING)) await syncOs();
+  if (await AsyncStorage.getItem(BINDING) && !await AsyncStorage.getItem(PAUSED)) await syncOs();
 }

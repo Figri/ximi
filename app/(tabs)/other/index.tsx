@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,11 +7,12 @@ import { colors, currentFontScale, FONT_SCALES, fontSize, lh, radius, spacing, t
 import { loadUiSettings, saveUiSettings } from '../../../lib/uiSettings';
 import { ASSIGNABLE_KEYS, FEATURE_BY_KEY, type Feature } from '../../../lib/features';
 import { useLayoutStore } from '../../../lib/layoutStore';
-import { CaptureFab } from '../../../components/capture/CaptureFab';
+import { AppearancePicker, CatMark, useAppearance, type Appearance } from '../../../components/shell/Appearance';
+import { ProfileNotes } from '../../../components/shell/ProfileNotes';
 import { clearCrashes, loadCrashes, markSessionBackground, type CrashEntry } from '../../../lib/crashLog';
 import { loadNotionIds } from '../../../lib/notion/discover';
 
-const ICON_SIZE = 60;
+
 
 function fmtTime(iso: string) {
   const d = new Date(iso);
@@ -23,21 +24,19 @@ function formatTime(date: Date | null) {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-/** 浏览态用的圆形图标——视觉对齐今天页「该照顾的」的格子，纯展示+点击跳转，不做完成态 */
-function FeatureIcon({ feature, onPress }: { feature: Feature; onPress: () => void }) {
-  return (
-    <Pressable style={styles.iconWrapper} onPress={onPress}>
-      <View style={styles.iconCircle}>
-        <Text style={styles.iconEmoji}>{feature.icon}</Text>
-      </View>
-      <Text style={styles.iconLabel} numberOfLines={1}>
-        {feature.label}
-      </Text>
-    </Pressable>
-  );
+function FeatureLink({ feature }: { feature: Feature }) {
+  const theme = useAppearance();
+  return <Pressable testID={'profile-'+feature.key} accessibilityRole="button"
+    onPress={()=>router.push(feature.otherRoute as any)}
+    style={{width:'50%',minHeight:46,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:theme.line}}>
+    <Text style={{fontSize:fontSize.body,color:theme.text}}>{feature.label}</Text>
+    <Text style={{fontSize:17,color:theme.muted}}>›</Text>
+  </Pressable>;
 }
 
 export default function OtherScreen() {
+  const theme=useAppearance();
+  const styles=useMemo(()=>createStyles(theme),[theme]);
   const { topKeys } = useLayoutStore();
   const [checking, setChecking] = useState(false);
   // 检查更新的结果写在按钮下面，不弹系统框；下好了多一个「现在重启」
@@ -88,20 +87,32 @@ export default function OtherScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.headerRow}>
-        <Text style={styles.pageTitle}>其他</Text>
-
+        <Pressable testID="profile-back" accessibilityRole="button" hitSlop={8}
+          onPress={()=>router.canGoBack()?router.back():router.replace('/')}>
+          <Text style={{fontSize:15,color:theme.accent}}>‹ 返回</Text>
+        </Pressable>
+        <Text style={styles.pageTitle}>我的</Text>
+        <View style={{width:44,alignItems:'flex-end'}}>{theme.id==='cat'?<CatMark color={theme.accent}/>:null}</View>
       </View>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.sectionLabel}>更多功能</Text>
-        <View style={styles.grid}>
-          {bottomKeys.map((k) => (
-            <FeatureIcon key={k} feature={FEATURE_BY_KEY[k]} onPress={() => router.push(FEATURE_BY_KEY[k].otherRoute as any)} />
-          ))}
-        </View>
-
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ProfileNotes/>
+        <Text style={styles.sectionLabel}>外观主题</Text>
+        <AppearancePicker/>
         <View style={styles.sectionDivider} />
-
-        <Text style={styles.sectionLabel}>笔记</Text>
+        <Text style={styles.sectionLabel}>常用工具</Text>
+        <View style={styles.grid}>
+          {bottomKeys.map(k=><FeatureLink key={k} feature={FEATURE_BY_KEY[k]}/>)}
+        </View>
+        <View style={styles.sectionDivider} />
+        <Text style={styles.sectionLabel}>数据与隐私</Text>
+        <Pressable testID="open-gpt-data" style={styles.templateLinkRow} onPress={()=>router.push('/gpt-data' as any)}>
+          <Text style={styles.templateLinkText}>ChatGPT 连接与聊天导入</Text>
+          <Text style={styles.moreArrow}>›</Text>
+        </Pressable>
+        <Pressable testID="open-private-backup" style={styles.templateLinkRow} onPress={()=>router.push('/private-backup' as any)}>
+          <Text style={styles.templateLinkText}>本机备份与恢复</Text>
+          <Text style={styles.moreArrow}>›</Text>
+        </Pressable>
         <Pressable
           style={styles.templateLinkRow}
           onPress={async () => {
@@ -111,7 +122,7 @@ export default function OtherScreen() {
           }}
           testID="open-notion-notes"
         >
-          <Text style={styles.templateLinkText}>📝 笔记在 Notion「知识 / 笔记」里记</Text>
+          <Text style={styles.templateLinkText}>Notion 笔记</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
 
@@ -119,7 +130,7 @@ export default function OtherScreen() {
 
         <Text style={styles.sectionLabel}>设置</Text>
         <View style={styles.fontRow}>
-          <Text style={styles.templateLinkText}>🔠 字号</Text>
+          <Text style={styles.templateLinkText}>字号</Text>
           <View style={styles.fontChips}>
             {FONT_SCALES.map((f) => (
               <Pressable key={f.key} style={[styles.fontChip, fontKey === f.key && styles.fontChipOn]} onPress={() => pickFont(f.key)} testID={`font-${f.key}`} aria-selected={fontKey === f.key}>
@@ -145,29 +156,29 @@ export default function OtherScreen() {
           </View>
         ) : null}
         <Pressable style={styles.templateLinkRow} onPress={() => router.push('/reminders')} testID="open-reminders">
-          <Text style={styles.templateLinkText}>🔔 提醒（喝水、收不到怎么办）</Text>
+          <Text style={styles.templateLinkText}>提醒与喝水</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
         <Pressable style={styles.templateLinkRow} onPress={() => router.push('/schedule-template')}>
-          <Text style={styles.templateLinkText}>📅 日常作息模板</Text>
+          <Text style={styles.templateLinkText}>日常作息模板</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
         <Pressable style={styles.templateLinkRow} onPress={() => router.push('/ling-settings')}>
-          <Text style={styles.templateLinkText}>💜 灵的设定（大脑、频率、提示词、提醒自检）</Text>
+          <Text style={styles.templateLinkText}>AI 模型与聊天设置</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
         <Pressable style={styles.templateLinkRow} onPress={() => router.push('/notion-connect')}>
-          <Text style={styles.templateLinkText}>🗂 Notion 连接、同步、备份与恢复</Text>
+          <Text style={styles.templateLinkText}>Notion 连接与同步</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
         <Pressable style={styles.templateLinkRow} onPress={() => router.push('/memory')}>
-          <Text style={styles.templateLinkText}>🧠 让灵一直记住的事（本机）</Text>
+          <Text style={styles.templateLinkText}>AI 本机记忆</Text>
           <Text style={styles.moreArrow}>›</Text>
         </Pressable>
 
         {crashes.length ? (
           <>
-            <Text style={[styles.settingsSubLabel, { marginTop: spacing.lg }]}>出错记录（截图发给灵，对着修）</Text>
+            <Text style={[styles.settingsSubLabel, { marginTop: spacing.lg }]}>出错记录</Text>
             <View style={styles.versionCard}>
               {crashes.slice(0, 5).map((c, i) => (
                 <View key={`${c.at}-${i}`} style={styles.crashRow}>
@@ -205,7 +216,7 @@ export default function OtherScreen() {
             <Text style={styles.versionValue}>{formatTime(Updates.createdAt)}</Text>
           </View>
           {Updates.isEmbeddedLaunch && (
-            <Text style={styles.versionWarning}>⚠️ 当前运行的是安装包自带版本，还没有应用过任何 OTA 更新</Text>
+            <Text style={styles.versionWarning}>当前版本来自安装包</Text>
           )}
           <Pressable style={styles.checkButton} onPress={handleCheckUpdate} disabled={checking} testID="check-update">
             {checking ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.checkButtonText}>检查更新</Text>}
@@ -228,119 +239,71 @@ export default function OtherScreen() {
       </ScrollView>
 
 
-      <CaptureFab />
+
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+function createStyles(theme: Appearance) {
+  const palette = {...colors,background:theme.background,card:theme.card,textPrimary:theme.text,textSecondary:theme.muted,textMuted:theme.muted,purpleDark:theme.accent,purpleLight:theme.tint};
+  return StyleSheet.create({
+  container: { flex: 1, backgroundColor: palette.background },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
+    paddingTop: 10,
+    paddingBottom: 12,
   },
-  pageTitle: { fontSize: fontSize.pageTitle, fontWeight: '700', color: colors.textPrimary },
-  editText: { fontSize: fontSize.body, color: colors.purpleDark, fontWeight: '600' },
-  cancelText: { fontSize: fontSize.body, color: colors.textMuted },
-  saveText: { fontSize: fontSize.body, color: colors.purpleDark, fontWeight: '700' },
+  pageTitle: { fontFamily:theme.titleFont, fontSize: fontSize.pageTitle, fontWeight: '700', color: palette.textPrimary },
+  editText: { fontSize: fontSize.body, color: palette.purpleDark, fontWeight: '600' },
+  cancelText: { fontSize: fontSize.body, color: palette.textMuted },
+  saveText: { fontSize: fontSize.body, color: palette.purpleDark, fontWeight: '700' },
   scrollContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl * 3 },
-  sectionLabel: { fontSize: fontSize.secondary, color: colors.textSecondary, marginBottom: spacing.sm, fontWeight: '600' },
-  settingsSubLabel: { fontSize: fontSize.secondary, color: colors.textSecondary, marginBottom: spacing.sm },
-  sectionDivider: { height: 1, backgroundColor: colors.card, marginVertical: spacing.lg },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  iconWrapper: { width: ICON_SIZE + 16, alignItems: 'center' },
-  iconCircle: {
-    width: ICON_SIZE,
-    height: ICON_SIZE,
-    borderRadius: radius.avatar,
-    backgroundColor: colors.card,
-    borderWidth: 2,
-    borderColor: colors.purpleLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconEmoji: { fontSize: 26, lineHeight: 30, includeFontPadding: false },
-  iconLabel: {
-    fontSize: fontSize.tiny,
-    color: colors.textSecondary,
-    marginTop: 4,
-    maxWidth: ICON_SIZE + 16,
-    textAlign: 'center',
-  },
+  sectionLabel: { fontSize: fontSize.secondary, color: palette.textSecondary, marginBottom: spacing.sm, fontWeight: '600' },
+  settingsSubLabel: { fontSize: fontSize.secondary, color: palette.textSecondary, marginBottom: spacing.sm },
+  sectionDivider: { height: 1, backgroundColor: theme.line, marginVertical: 14 },
+  grid:{flexDirection:'row',flexWrap:'wrap',backgroundColor:theme.card,borderRadius:6,overflow:'hidden'},
   templateLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
+    backgroundColor: palette.card,
+    borderRadius: 6,
     padding: spacing.md,
-    marginBottom: spacing.md,
+    marginBottom: 4,
   },
-  templateLinkText: { fontSize: fontSize.body, color: colors.textPrimary },
-  moreArrow: { fontSize: fontSize.cardName, color: colors.textMuted },
-  versionCard: { backgroundColor: colors.card, borderRadius: radius.card, padding: spacing.md, gap: spacing.sm },
+  templateLinkText: { flexShrink:1, fontSize: fontSize.body, color: palette.textPrimary },
+  moreArrow: { fontSize: fontSize.cardName, color: palette.textMuted },
+  versionCard: { backgroundColor: palette.card, borderRadius: 6, padding: spacing.md, gap: spacing.sm },
   versionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  versionKey: { fontSize: fontSize.secondary, color: colors.textMuted },
-  versionValue: { fontSize: fontSize.secondary, color: colors.textPrimary, fontWeight: '600' },
-  versionWarning: { fontSize: fontSize.secondary, color: colors.redDark, lineHeight: lh(18) },
-  checkButton: { marginTop: spacing.xs, backgroundColor: colors.purpleDark, borderRadius: radius.widget, paddingVertical: spacing.sm, alignItems: 'center' },
-  crashRow: { gap: 3, paddingBottom: spacing.sm, marginBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.purpleLight },
-  crashHead: { fontSize: fontSize.tiny, color: colors.textMuted },
-  crashMsg: { fontSize: fontSize.secondary, color: colors.redDark, lineHeight: lh(16) },
-  crashStack: { fontSize: 10, color: colors.textSecondary, lineHeight: 14 },
+  versionKey: { fontSize: fontSize.secondary, color: palette.textMuted },
+  versionValue: { fontSize: fontSize.secondary, color: palette.textPrimary, fontWeight: '600' },
+  versionWarning: { fontSize: fontSize.secondary, color: palette.redDark, lineHeight: lh(18) },
+  checkButton: { marginTop: spacing.xs, backgroundColor: palette.purpleDark, borderRadius: radius.widget, paddingVertical: spacing.sm, alignItems: 'center' },
+  crashRow: { gap: 3, paddingBottom: 12, marginBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.purpleLight },
+  crashHead: { fontSize: fontSize.tiny, color: palette.textMuted },
+  crashMsg: { fontSize: fontSize.secondary, color: palette.redDark, lineHeight: lh(16) },
+  crashStack: { fontSize: 10, color: palette.textSecondary, lineHeight: 14 },
   checkButtonText: { color: '#fff', fontSize: fontSize.body, fontWeight: '600' },
-  updateMsg: { fontSize: fontSize.secondary, color: colors.textSecondary, lineHeight: lh(18) },
+  updateMsg: { fontSize: fontSize.secondary, color: palette.textSecondary, lineHeight: lh(18) },
   fontRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
+    backgroundColor: palette.card,
+    borderRadius: 6,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     marginBottom: spacing.sm,
   },
   fontChips: { flexDirection: 'row', gap: 6 },
-  fontChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.button, backgroundColor: colors.background },
-  fontChipOn: { backgroundColor: colors.purpleDark },
-  fontChipText: { fontSize: 13, color: colors.textSecondary },
+  fontChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.button, backgroundColor: palette.background },
+  fontChipOn: { backgroundColor: palette.purpleDark },
+  fontChipText: { fontSize: 13, color: palette.textSecondary },
   fontChipTextOn: { color: '#fff', fontWeight: '700' },
-  fontNote: { backgroundColor: colors.card, borderRadius: radius.card, padding: spacing.md, gap: spacing.xs, marginBottom: spacing.sm },
+  fontNote: { backgroundColor: palette.card, borderRadius: 6, padding: spacing.md, gap: spacing.xs, marginBottom: spacing.sm },
 
-  // 编辑态：单列表（react-native-draggable-flatlist 这个版本不支持numColumns网格拖拽，
-  // 浏览态照常是网格，编辑态为了保证"插入式"拖拽判定准确可靠，改成单列——这是经过
-  // 核实的库限制，不是图省事砍掉的，交付说明里会说清楚）
-  editListContent: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
-  editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: radius.widget,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    marginBottom: spacing.xs,
-    gap: spacing.md,
-  },
-  editRowActive: { opacity: 0.85 },
-  editRowEmoji: { fontSize: 20 },
-  editRowLabel: { flex: 1, fontSize: 16, fontWeight: '500', color: colors.textPrimary },
-  editRowHandle: { fontSize: 18, color: colors.textMuted },
-  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.md },
-  dividerLine: { flex: 1, height: 1, backgroundColor: colors.card },
-  dividerLabel: { fontSize: fontSize.secondary, color: colors.textSecondary, fontWeight: '600' },
-
-  toast: {
-    position: 'absolute',
-    bottom: spacing.xl * 2,
-    alignSelf: 'center',
-    backgroundColor: colors.textPrimary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.button,
-  },
-  toastText: { color: '#fff', fontSize: fontSize.body },
-});
+  });
+}

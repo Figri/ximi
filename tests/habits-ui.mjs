@@ -4,13 +4,14 @@ import {readFileSync,existsSync,mkdtempSync} from 'node:fs';
 import {resolve,extname} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
-const root=resolve('dist'),shots=mkdtempSync(resolve(tmpdir(),'ximi-habits-ui-'));
+const root=resolve(process.env.XIMI_DIST || 'dist'),shots=mkdtempSync(resolve(tmpdir(),'ximi-habits-ui-'));
 const server=createServer((req,res)=>{let f=resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!f.startsWith(root+'/')||!existsSync(f)||!extname(f))f=resolve(root,'index.html');res.setHeader('Content-Type',extname(f)==='.js'?'text/javascript':extname(f)==='.html'?'text/html':'application/octet-stream');res.end(readFileSync(f));});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const origin=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({executablePath:process.env.XIMI_TEST_CHROMIUM || undefined,headless:true,args:['--no-sandbox']});
 let page;
 try{
  page=await browser.newPage({viewport:{width:412,height:915},hasTouch:true,isMobile:true,timezoneId:'Asia/Shanghai'});
+ await page.route('https://**',r=>r.abort());
  page.setDefaultTimeout(12000);
  await page.clock.install({time:new Date('2026-11-12T12:00:00+08:00')});
  const cards=['洗漱','八段锦','读书','周日整理','隔三天洗头','每半年整理'].map((name,i)=>({id:`c${i+1}`,name,type:'habit',display_type:'habit',time_of_day:i===2||i===4?'day':'morning',tags:['旧分类'],emoji:i?'🌿':'🫧',archived:false,created_at:'2026-10-01T00:00:00Z',updated_at:'2026-10-01T00:00:00Z'}));
@@ -33,15 +34,15 @@ try{
  const checked=async(id,value)=>{await expect(page.getByTestId(id)).toHaveAttribute('aria-checked',String(value));await expect(page.getByTestId(id)).not.toHaveAttribute('aria-disabled','true');};
  const longPress=async(id)=>{ await expect(page.locator('[aria-modal="true"]')).toHaveCount(0); await page.getByTestId(id).click({delay:650}); };
  const save=async()=>{await page.getByTestId('habit-save').click();await page.getByTestId('habit-editor').waitFor({state:'detached'});};
- await page.goto(origin);await page.getByTestId('os-reviews').waitFor();
+ await page.goto(origin+'/other/today');await page.getByTestId('os-reviews').waitFor();
  const tabs=page.getByRole('tab');
- assert.deepEqual((await tabs.allTextContents()).map(t=>t.match(/[\u4e00-\u9fff]+/g)?.join('')),['今日','习惯','时间','灵','其他']);
+ assert.deepEqual((await tabs.allTextContents()).map(t=>t.match(/[\u4e00-\u9fff]+/g)?.join('')),['生活','时间','事项','日记','分析']);
  await expect(page.getByText('历史事项 1 件')).toBeVisible();await expect(page.getByTestId('agenda-旧事项')).toBeVisible();
  await expect(page.getByTestId('habits-screen')).toHaveCount(0);
  await expect(page.getByTestId('today-line')).toHaveCount(0);
  await expect(page.getByTestId('today-layout')).toHaveCount(0);
  assert.doesNotMatch(await page.locator('body').innerText(),/长按.*删|点一下.*选|该照顾的|娱乐出口|项目的下一步/);
- const todayHeadings=await page.getByText(/^(随心记|事项|今日复盘)$/).evaluateAll(ns=>ns.map(n=>getComputedStyle(n).fontSize));assert.equal(new Set(todayHeadings).size,1);
+ const todayHeadings=await page.getByText(/^(随心记|事项|今日复盘)$/).evaluateAll(ns=>ns.filter(n=>!n.closest('[role="tab"]')).map(n=>getComputedStyle(n).fontSize));assert.equal(new Set(todayHeadings).size,1);
  await page.screenshot({path:resolve(shots,'today-spaced.png')});
  await longPress('agenda-旧事项');await page.getByTestId('todo-content').fill('编辑后的事项');await page.getByTestId('todo-save').click();
  await expect(page.getByTestId('agenda-编辑后的事项')).toBeVisible();
@@ -51,7 +52,7 @@ try{
  await longPress('review-body-r1');await page.getByTestId('record-edit-text').fill('完整复盘已修改\n保留第二行');await page.getByTestId('record-save').click();
  await expect(page.getByTestId('review-body-r1')).toHaveText('完整复盘已修改\n保留第二行');
  console.log('✓ 固定五个底栏、今日仅三模块、无操作提示；随心记/复盘长按编辑且不会直接删除');
- await page.getByRole('tab',{name:/习惯/}).click();await page.getByTestId('habits-screen').waitFor();
+ await page.goto(origin+'/habits');await page.getByTestId('habits-screen').waitFor();
  await expect(page.getByTestId('habits-day')).toHaveAttribute('aria-selected','true');
  await expect(page.getByTestId('habit-row-c4')).toHaveCount(0);await expect(page.getByTestId('habit-row-c5')).toHaveCount(0);await expect(page.getByTestId('habit-row-c6')).toHaveCount(0);
  await page.getByTestId('habit-day-date-2026-11-15').click();await expect(page.getByTestId('habit-row-c4')).toBeVisible();
@@ -118,7 +119,7 @@ try{
  await expect(page.getByTestId('habit-frequency-c4')).toHaveText('每周日');await expect(page.getByTestId('habit-frequency-c1')).toHaveText('每天');
  const mHeight=(await page.getByTestId('habit-month-card-c1').boundingBox()).height;assert.ok(mHeight<=210);
  await page.getByTestId('habit-overview-list').evaluate(n=>{n.scrollTop=0;});
- const firstThree=await page.locator('[data-testid^="habit-month-card-"]').evaluateAll(ns=>ns.slice(0,3).map(n=>({top:n.getBoundingClientRect().top,bottom:n.getBoundingClientRect().bottom})));const navTop=await page.getByRole('tab',{name:/习惯/}).evaluate(n=>n.parentElement.getBoundingClientRect().top);assert.ok(firstThree[2].bottom<=navTop,JSON.stringify({firstThree,navTop}));console.log('✓ 时段/频率分栏、栏内顺序与颜色保留，月卡弱化日历且一屏完整放下三项');
+ const firstThree=await page.locator('[data-testid^="habit-month-card-"]').evaluateAll(ns=>ns.slice(0,3).map(n=>({top:n.getBoundingClientRect().top,bottom:n.getBoundingClientRect().bottom})));const navTop=await page.getByRole('tab',{name:/生活/}).evaluate(n=>n.parentElement.getBoundingClientRect().top);assert.ok(firstThree[2].bottom<=navTop,JSON.stringify({firstThree,navTop}));console.log('✓ 时段/频率分栏、栏内顺序与颜色保留，月卡弱化日历且一屏完整放下三项');
  await expect(page.getByTestId('habit-month-card-c1')).toBeVisible();await expect(page.getByTestId('habit-month-card-c2')).toBeVisible();
  assert.equal(await page.getByTestId('habit-month-card-c1').locator('[data-testid^="habit-month-c1-"]').count(),30);
  await checked('habit-month-c2-2026-11-09',true);await checked('habit-month-c1-2026-11-11',true);
@@ -140,9 +141,9 @@ try{
  await longPress(`habit-check-${newCard.id}`);await page.getByTestId('habit-delete').click();await expect(page.getByTestId(`habit-row-${newCard.id}`)).toHaveCount(0);
  assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem('ldb_v1_cards_0')).find(r=>r.id===id).archived,newCard.id),true);
  console.log('✓ 生理期与描述、新增默认每天、时段与周期编辑，删除只在弹窗且保留底层记录');
- await page.getByRole('tab',{name:/其他/}).click();await expect(page.getByText('旧数据搬家',{exact:true})).toHaveCount(0);await expect(page.getByText('再搬一次',{exact:true})).toHaveCount(0);await page.getByRole('tab',{name:/灵/}).click();
- await expect(page.getByRole('tab',{name:/灵/})).toHaveAttribute('aria-selected','true');
- await page.getByRole('tab',{name:/今日/}).click();await longPress('fragment-f1');await page.getByTestId('record-delete').click();await expect(page.getByTestId('fragment-f1')).toHaveCount(0);
+ await page.goto(origin+'/other');await expect(page.getByText('旧数据搬家',{exact:true})).toHaveCount(0);await expect(page.getByText('再搬一次',{exact:true})).toHaveCount(0);await page.getByTestId('profile-chat').click();
+ await expect(page).toHaveURL(/\/other\/chat/);
+ await page.goto(origin+'/other/today');await longPress('fragment-f1');await page.getByTestId('record-delete').click();await expect(page.getByTestId('fragment-f1')).toHaveCount(0);
  await longPress('review-body-r1');await page.getByTestId('record-delete').click();await expect(page.getByTestId('review-r1')).toHaveCount(0);
  await page.goto(`${origin}/other/body`);await page.getByTestId('body-weight-weight1').waitFor();
  await longPress('body-weight-weight1');await page.getByTestId('record-edit-title').fill('53.2');await page.getByTestId('record-edit-text').fill('修改后的体重备注');await page.getByTestId('record-save').click();
@@ -191,7 +192,7 @@ try{
  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);await page.getByRole('tab',{name:/时间/}).click();await page.getByTestId('time-today').waitFor();await page.screenshot({path:resolve(shots,'time-unified.png')});
  assert.deepEqual(await page.getByTestId('time-today').locator('..').locator('..').evaluate(n=>{const s=getComputedStyle(n);return [s.paddingLeft,s.paddingRight,s.minHeight,s.justifyContent];}),headerStyle);
  assert.deepEqual(await page.getByTestId('time-today').evaluate(n=>{const s=getComputedStyle(n);return [s.width,s.height,s.borderRadius,s.backgroundColor];}),todayStyle);
- await page.getByRole('tab',{name:/习惯/}).click();await page.setViewportSize({width:360,height:800});
+ await page.goto(origin+'/habits');await page.setViewportSize({width:360,height:800});
  assert.ok((await page.getByTestId('habits-header').boundingBox()).width<=360);
  await page.getByTestId('habits-month').click();assert.ok((await page.getByTestId('habits-today').boundingBox()).x+(await page.getByTestId('habits-today').boundingBox()).width<=360);await page.setViewportSize({width:412,height:915});
  console.log('✓ 习惯与时间页共用顶部样式且实际样式一致，360px小屏未溢出');
@@ -200,13 +201,13 @@ try{
  await empty.addInitScript(()=>{localStorage.setItem('ldb_v1_settings_meta',JSON.stringify({chunks:1}));localStorage.setItem('ldb_v1_settings_0',JSON.stringify([{key:'habit_period_hidden',value:true}]));});
  await empty.goto(`${origin}/habits`);await expect(empty.getByTestId('habits-select-all')).toHaveCount(0);await empty.getByTestId('habits-week').click();await expect(empty.getByTestId('habit-week-count-2026-11-12')).toHaveText('0/0');await expect(empty.locator('[data-testid^="habit-frequency-group-"]')).toHaveCount(0);await expect(empty.getByTestId('header-morning')).toHaveCount(0);await empty.getByTestId('habit-create').click();await expect(empty.getByTestId('habit-paste')).toBeDisabled();await empty.close();
  console.log('✓ 空习惯显示0/0且无批量入口，没有已复制设置时粘贴禁用');
- for(const [key,label] of [['today','今日'],['habits','习惯'],['time','时间'],['chat','灵'],['other','其他']]){
+ for(const [key,label] of [['life','生活'],['time','时间'],['todos','事项'],['diary','日记'],['analysis','分析']]){
    await page.getByRole('tab',{name:new RegExp(label)}).click();
    await expect(page.getByRole('tab',{name:new RegExp(label)})).toHaveAttribute('aria-selected','true');
    const activeColors=await page.getByTestId(`nav-icon-${key}`).evaluateAll(ns=>ns.filter(n=>{let opacity=1;for(let p=n;p;p=p.parentElement)opacity*=Number(getComputedStyle(p).opacity);return opacity>0.5;}).map(n=>getComputedStyle(n).backgroundColor));assert.ok(activeColors.some(c=>c!=='rgba(0, 0, 0, 0)'));
  }
  await page.screenshot({path:resolve(shots,'other-clean.png')});
- console.log('✓ 五个底栏有明确选中效果，今日标题/间距统一，其他已移除旧数据搬家');
+ console.log('✓ 五个底栏有明确选中效果，今日标题/间距统一，个人中心已移除旧数据搬家');
  const scrolling=await browser.newPage({viewport:{width:412,height:915},hasTouch:true,isMobile:true,timezoneId:'Asia/Shanghai'});scrolling.setDefaultTimeout(12000);
  await scrolling.clock.install({time:new Date('2026-11-12T12:00:00+08:00')});await scrolling.route('https://**',r=>r.abort());scrolling.on('pageerror',e=>errors.push(e.message));
  await scrolling.addInitScript(()=>{
@@ -256,10 +257,10 @@ try{
  assert.equal(await layout.evaluate(()=>JSON.parse(localStorage.getItem('ldb_v1_cards_0')).find(r=>r.id==='second').time_of_day),'day');
  await layout.getByTestId('habits-week').click();await expect(layout.getByTestId('habit-frequency-mwf')).toHaveText('每周一、三、五');await expect(layout.getByTestId('habit-frequency-group-interval')).toHaveCount(0);await expect(layout.getByTestId('habit-frequency-group-manual')).toHaveCount(0);
  await layout.getByTestId('habits-month').click();await expect(layout.getByTestId('habit-frequency-mwf')).toHaveText('每周一、三、五');
- const three=await layout.locator('[data-testid^="habit-month-card-"]').evaluateAll(ns=>ns.slice(0,3).map(n=>n.getBoundingClientRect().bottom));const layoutNav=await layout.getByRole('tab',{name:/习惯/}).evaluate(n=>n.parentElement.getBoundingClientRect().top);assert.ok(three[2]<=layoutNav,JSON.stringify({three,layoutNav}));
+ const three=await layout.locator('[data-testid^="habit-month-card-"]').evaluateAll(ns=>ns.slice(0,3).map(n=>n.getBoundingClientRect().bottom));const layoutNav=await layout.getByRole('tab',{name:/生活/}).evaluate(n=>n.parentElement.getBoundingClientRect().top);assert.ok(three[2]<=layoutNav,JSON.stringify({three,layoutNav}));
  await layout.screenshot({path:resolve(shots,'month-three-on-small-screen.png')});await layout.close();
  console.log('✓ 每周一三五在三视图显示一致；360×800一屏三张月卡，空频率栏隐藏');
  await page.goto(`${origin}/os-connect`);await page.getByTestId('cloud-back-today').waitFor();assert.equal(await page.getByTestId('cloud-email').count(),0);
- assert.deepEqual(errors,[]);console.log('✓ 灵为独立Tab、记录删除须在弹窗内、无需邮箱登录、无页面异常');console.log(`Screenshots: ${shots}`);
+ assert.deepEqual(errors,[]);console.log('✓ 历史聊天从我的进入、记录删除须在弹窗内、无需邮箱登录、无页面异常');console.log(`Screenshots: ${shots}`);
 }catch(e){if(page){console.error((await page.locator('body').innerText()).slice(-3200));await page.screenshot({path:resolve(shots,'failure.png')});console.error(shots);}throw e;}
 finally{await browser.close();server.close();}

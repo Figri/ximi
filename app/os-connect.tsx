@@ -9,7 +9,7 @@ export default function OsConnect() {
     <View style={{padding:24,gap:20}}>
       <Text style={{fontSize:20,color:colors.textPrimary}}>继续使用西米OS</Text>
       <Text style={{fontSize:15,lineHeight:24,color:colors.textSecondary}}>邮件登录入口已收起。习惯和日常记录可以直接使用，无需登录。</Text>
-      <Pressable testID="cloud-back-today" onPress={()=>router.replace('/')}><Text style={{color:colors.purpleDark,fontSize:16}}>回到今天</Text></Pressable>
+      <Pressable testID="cloud-back-today" onPress={()=>router.replace('/other/today')}><Text style={{color:colors.purpleDark,fontSize:16}}>回到今天</Text></Pressable>
     </View>
   </SafeAreaView>;
 }

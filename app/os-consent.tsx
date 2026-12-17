@@ -45,7 +45,7 @@ export default function OsConsent() {
   }
   return <SafeAreaView style={s.page}><ScrollView contentContainerStyle={s.body}>
     <Text style={s.title}>授权访问西米OS</Text>
-    {login ? <Pressable testID="consent-login" onPress={() => router.replace({ pathname: '/os-connect', params: { authorization_id: id } })}><Text style={s.link}>先登录西米OS账号</Text></Pressable> : null}
+    {login ? <Pressable testID="consent-login" onPress={() => router.replace({ pathname: '/gpt-data', params: { authorization_id: id } })}><Text style={s.link}>先登录西米OS账号</Text></Pressable> : null}
     {details ? <>
       <Text style={s.text}>{details.client.name} 正在请求访问 {details.user.email} 的西米OS数据。</Text>
       <Text style={s.text}>连接后可读取随心记、复盘和记录上下文，并在你确认后写入随心记及复盘。只连接你信任的应用。</Text>

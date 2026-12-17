@@ -6,7 +6,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Updates from 'expo-updates';
 import { colors, fontSize, radius, spacing } from '../constants/theme';
+import { loadAppearance, useAppearance } from '../components/shell/Appearance';
 import { room } from '../constants/room';
+import { useLifeRollover } from '../lib/useLifeRollover';
 import { useLingRuntime } from '../lib/ling/useLingRuntime';
 import { flushSync } from '../lib/timelogSync';
 import { runLegacyMigration } from '../lib/legacyMigration';
@@ -21,7 +23,7 @@ installGlobalErrorHandler();
 const pathnameRef = { current: '/' };
 
 /**
- * 哪个页面渲染出错都在这里接住：不退出 App，显示出错原因（截图发给灵就能对着修），可以重试或回到今天。
+ * 哪个页面渲染出错都在这里接住：不退出 App，显示出错原因（截图发给灵就能对着修），可以重试或回到生活。
  * 出错的信息同时记进「其他 → 出错记录」。
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -32,7 +34,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
     <SafeAreaView style={boundary.wrap}>
       <ScrollView contentContainerStyle={boundary.body}>
         <Text style={boundary.title}>这个页面出错了</Text>
-        <Text style={boundary.text}>App 没退出，已经把原因记下来了。可以先重试一下，或者回到今天。</Text>
+        <Text style={boundary.text}>App 没退出，已经把原因记下来了。可以先重试一下，或者回到生活。</Text>
         <View style={boundary.row}>
           <Pressable style={boundary.btn} onPress={() => retry()}>
             <Text style={boundary.btnText}>重试</Text>
@@ -46,7 +48,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
               retry();
             }}
           >
-            <Text style={boundary.btnGhostText}>回到今天</Text>
+            <Text style={boundary.btnGhostText}>回到生活</Text>
           </Pressable>
         </View>
         <Text style={boundary.label}>出错原因（截图发给灵）</Text>
@@ -78,12 +80,14 @@ function CrashBanner() {
 }
 
 export default function RootLayout() {
+  const theme = useAppearance();
   useLingRuntime();
 
   // 字号：先按「其他 → 字号」存的档位放大，再挂页面（页面的样式是第一次打开时才生成的）
   const [fontReady, setFontReady] = useState(false);
+  useLifeRollover(fontReady);
   useEffect(() => {
-    applyStoredFontScale()
+    Promise.all([applyStoredFontScale(), loadAppearance()])
       .catch(() => null)
       .finally(() => setFontReady(true));
   }, []);
@@ -156,7 +160,7 @@ export default function RootLayout() {
         <Stack
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: colors.background },
+            contentStyle: { backgroundColor: theme.background },
           }}
         >
           <Stack.Screen name="(tabs)" />

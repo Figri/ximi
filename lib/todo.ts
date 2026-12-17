@@ -31,6 +31,7 @@ function lastDayOfMonth(year: number, month: number): number {
  * monthly看repeat_day_of_month(0表示"最后一天"，按当月实际天数算)。
  */
 export function occursOnDate(item: TodoItem, date: Date): boolean {
+  if (item.inbox) return false;
   const anchor = parseDateKey(item.date);
   const d = startOfDay(date);
   if (d.getTime() < anchor.getTime()) return false;
@@ -123,6 +124,7 @@ export async function fetchCompletionsForRange(dates: Date[]): Promise<TodoCompl
 export async function addItem(entry: {
   content: string;
   category_id?: string | null;
+  inbox?: boolean;
   important?: boolean;
   date: string;
   repeat_type?: TodoRepeatType;
@@ -135,6 +137,7 @@ export async function addItem(entry: {
   const newItem: TodoItem = {
     id: genId(),
     content: entry.content,
+    ...(entry.inbox ? { inbox: true } : {}),
     category_id: entry.category_id ?? null,
     important: entry.important ?? false,
     date: entry.date,
@@ -206,15 +209,15 @@ export async function setItemDone(item: TodoItem, dateKey: string, done: boolean
  * 纯JS日期计算，逐天扫描occursOnDate直到命中（最多看400天，覆盖"每月最后一天"
  * 这类需要跨年才能验证周期性的边界情况），命中后再套上reminder_time的时分。
  */
-export function nextTodoOccurrence(item: TodoItem, from: Date): Date | null {
-  if (!item.reminder_enabled || !item.reminder_time) return null;
+export function nextTodoOccurrence(item: TodoItem, from: Date, completions: TodoCompletion[] = []): Date | null {
+  if (item.inbox || (item.repeat_type === 'none' && item.done) || !item.reminder_enabled || !item.reminder_time) return null;
   const parts = item.reminder_time.split(':').map(Number);
   const hh = parts[0] ?? 0;
   const mm = parts[1] ?? 0;
   const anchor = parseDateKey(item.date);
   let cursor = new Date(Math.max(startOfDay(from).getTime(), anchor.getTime()));
   for (let i = 0; i < 400; i++) {
-    if (occursOnDate(item, cursor)) {
+    if (occursOnDate(item, cursor) && !isDoneOnDate(item, toDateKey(cursor), completions)) {
       const candidate = new Date(cursor);
       candidate.setHours(hh, mm, 0, 0);
       if (candidate.getTime() >= from.getTime()) return candidate;

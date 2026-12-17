@@ -91,3 +91,22 @@ export async function loadLogs(): Promise<TimeLog[]> {
 export async function saveLogs(list: TimeLog[]): Promise<void> {
   await AsyncStorage.setItem(K_LOGS, JSON.stringify(list));
 }
+
+// Serialize read/modify/write so a timer save and another time edit retain both changes.
+let logWrites: Promise<unknown> = Promise.resolve();
+export function mutateTimeLogs<T>(update: (current: TimeLog[]) => { rows: TimeLog[]; value: T }): Promise<T> {
+  const job = logWrites.then(async () => {
+    // Refuse to replace unreadable history. The read-only path may show an empty fallback.
+    const raw = await AsyncStorage.getItem(K_LOGS);
+    const current: unknown = raw == null ? [] : JSON.parse(raw);
+    if (!Array.isArray(current) || current.some(row => !row || typeof row.id !== 'string'
+      || typeof row.start_time !== 'string' || typeof row.end_time !== 'string')) {
+      throw new Error('时间记录暂时无法读取，已保留原数据');
+    }
+    const { rows, value } = update(current as TimeLog[]);
+    if (rows !== current) await saveLogs(rows);
+    return value;
+  });
+  logWrites = job.catch(() => {});
+  return job;
+}

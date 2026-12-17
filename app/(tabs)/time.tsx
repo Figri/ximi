@@ -7,14 +7,14 @@ import { colors, fixedFontSize as fontSize, radius, spacing } from '../../consta
 // 布局卡死的地方：字号不跟着「其他 → 字号」放大（fixedFontSize）
 import { WeekDateStrip } from '../../components/timetab/WeekDateStrip';
 import { TimeBlockView } from '../../components/timetab/TimeBlockView';
+import { TimeTimer } from '../../components/timetab/TimeTimer';
 import { TimeAxisView } from '../../components/timetab/TimeAxisView';
 import { MonthCalendarView } from '../../components/timetab/MonthCalendarView';
 import { StatsView } from '../../components/timetab/StatsView';
 import { PointsStatsView } from '../../components/timetab/PointsStatsView';
 import { fetchLogCountsForRange, fetchMonthStats } from '../../lib/timelog';
 import { fetchMonthSummaries } from '../../lib/timeline';
-import { fetchTodayPoints } from '../../lib/points';
-import { formatPoints } from '../../lib/pointsCalc';
+import { ProfileButton, TabHome, useAppearance } from '../../components/shell/Appearance';
 import { useDataBus } from '../../lib/dataBus';
 import { usePushedPage } from '../../components/common/PageTitle';
 import { PlanColumn, type PlanPick } from '../../components/timetab/PlanColumn';
@@ -69,6 +69,11 @@ function shortDate(key: string): string {
 
 export default function TimelineScreen() {
   const pushed = usePushedPage();
+  return pushed ? <Timeline pushed/> : <TabHome><Timeline pushed={false}/></TabHome>;
+}
+
+function Timeline({pushed}: {pushed:boolean}) {
+  const theme = useAppearance();
   const [mode, setMode] = useState<ViewMode>('day');
   const [dayView, setDayView] = useState<DayView>('block');
   const [date, setDate] = useState(new Date());
@@ -76,7 +81,6 @@ export default function TimelineScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   // 顶栏下沿离页面顶有多远（含状态栏留白）：菜单从这儿往下展开
   const [headerBottom, setHeaderBottom] = useState(0);
-  const [todayPoints, setTodayPoints] = useState<number | null>(null);
 
   // 周日程 / 对照 / 细格：上次停在哪个，下次进来还是哪个（读出来之前先不画主体，免得闪一下细格）
   const [view, setViewState] = useState<TimeView | null>(null);
@@ -153,11 +157,6 @@ export default function TimelineScreen() {
     if (dataVersion) bumpRefresh();
   }, [dataVersion]);
 
-  // 顶上「今日 +N」：改了记录、切回这一页（可能过了早上 5 点换了一天）都重算
-  useEffect(() => {
-    fetchTodayPoints().then(setTodayPoints).catch(() => {});
-  }, [refreshKey]);
-
   // 离开这一页时菜单收起；在积分统计、时间统计、月历里按安卓返回键回到格子，不直接离开时间页。
   // 返回键里读的是 ref：这个监听只在进出这一页时挂上、拿掉，菜单开关不会让它重挂（重挂时的清理会把刚打开的菜单又关掉）
   const menuOpenRef = useRef(menuOpen);
@@ -166,7 +165,6 @@ export default function TimelineScreen() {
   modeRef.current = mode;
   useFocusEffect(
     useCallback(() => {
-      fetchTodayPoints().then(setTodayPoints).catch(() => {});
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (menuOpenRef.current) {
           setMenuOpen(false);
@@ -195,20 +193,18 @@ export default function TimelineScreen() {
     router.push(path);
   }
 
-  const chipColor = todayPoints == null || todayPoints === 0 ? colors.textMuted : todayPoints > 0 ? colors.greenDark : colors.redDark;
-  const chipBg = todayPoints == null || todayPoints === 0 ? colors.purpleLight : todayPoints > 0 ? '#E3F2E8' : '#F6E3E3';
-
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container,{backgroundColor:theme.background,paddingBottom:pushed?0:64}]} edges={['top']}>
       {mode === 'day' ? (
-        <View style={styles.switchRow}>
-          <View style={styles.switchBox}>
+        <View style={[styles.switchRow,{flexDirection:"row",paddingHorizontal:16,justifyContent:"space-between",minHeight:44}]}>
+          <View style={[styles.switchBox,{backgroundColor:theme.tint}]}>
             {VIEWS.map((v) => (
               <Pressable key={v.key} style={[styles.switchItem, view === v.key && styles.switchItemOn]} onPress={() => setView(v.key)} testID={`time-view-${v.key}`}>
-                <Text style={[styles.switchText, view === v.key && styles.switchTextOn]}>{v.label}</Text>
+                <Text style={[styles.switchText, view === v.key && styles.switchTextOn, {color:view===v.key?theme.accent:theme.muted}]}>{v.label}</Text>
               </Pressable>
             ))}
           </View>
+          {pushed?null:<ProfileButton/>}
         </View>
       ) : null}
       <View style={styles.headerRow} onLayout={(e: LayoutChangeEvent) => setHeaderBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
@@ -224,7 +220,7 @@ export default function TimelineScreen() {
               <Pressable onPress={() => setDate((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7))} hitSlop={8} testID="week-prev">
                 <Text style={styles.weekArrow}>‹</Text>
               </Pressable>
-              <Text style={styles.dateText} testID="week-title">{`第${isoWeekNumber(date)}周`}</Text>
+              <Text style={[styles.dateText,{color:theme.text,fontFamily:theme.titleFont}]} testID="week-title">{`第${isoWeekNumber(date)}周`}</Text>
               <Pressable onPress={() => setDate((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7))} hitSlop={8} testID="week-next">
                 <Text style={styles.weekArrow}>›</Text>
               </Pressable>
@@ -246,22 +242,19 @@ export default function TimelineScreen() {
           </>
         ) : mode === 'day' ? (
           <>
-            {/* 左边：日期 + 今；右边：今日积分 + ⋯（分类、标签、月历、统计都收进 ⋯） */}
+            {/* 左边：日期 + 今；右边：⋯（分类、标签、月历、积分和统计） */}
             <View style={styles.dateBox}>
               {pushed ? (
                 <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} hitSlop={10}>
                   <Text style={styles.back}>‹</Text>
                 </Pressable>
               ) : null}
-              <Text style={styles.dateText}>{`${date.getMonth() + 1}月${date.getDate()}日`}</Text>
+              <Text style={[styles.dateText,{color:theme.text,fontFamily:theme.titleFont}]}>{`${date.getMonth() + 1}月${date.getDate()}日`}</Text>
               <Pressable style={styles.todayButton} onPress={() => setDate(new Date())} hitSlop={6} testID="time-today">
                 <Text style={styles.todayButtonText}>今</Text>
               </Pressable>
             </View>
             <View style={styles.headerIcons}>
-              <Pressable style={[styles.pointsChip, { backgroundColor: chipBg }]} onPress={() => openSub('points')} hitSlop={4} testID="time-points-chip">
-                <Text style={[styles.pointsChipText, { color: chipColor }]}>今日 {formatPoints(todayPoints ?? 0)}</Text>
-              </Pressable>
               <Pressable style={styles.moreButton} onPress={() => setMenuOpen((v) => !v)} hitSlop={6} testID="time-more">
                 <Text style={styles.moreButtonText}>⋯</Text>
               </Pressable>
@@ -276,6 +269,8 @@ export default function TimelineScreen() {
           </View>
         )}
       </View>
+
+      {mode === 'day' && <TimeTimer categories={categories} />}
 
       {mode === 'day' && view === 'fine' && (
         <WeekDateStrip date={date} onDateChange={setDate} refreshKey={refreshKey} fetchCounts={fetchLogCountsForRange} hideDateRow />
@@ -345,9 +340,12 @@ export default function TimelineScreen() {
       {mode === 'points' && <PointsStatsView refreshKey={refreshKey} onChanged={bumpRefresh} />}
 
       {mode === 'day' && (view === 'fine' || view === 'compare') && (
-        <Pressable style={styles.viewToggleFab} onPress={() => setDayView((v) => (v === 'block' ? 'axis' : 'block'))} testID="time-view-toggle">
-          <Text style={styles.viewToggleFabText}>{dayView === 'block' ? '☰' : '田'}</Text>
-        </Pressable>
+        <View style={[styles.viewToggleBar,pushed&&{position:'relative',bottom:0,left:0,marginTop:4}]}>
+          <Pressable accessibilityRole="button" style={[styles.viewToggleLink,{backgroundColor:theme.tint}]} onPress={() => setDayView((v) => (v === 'block' ? 'axis' : 'block'))} testID="time-view-toggle">
+            <Text style={{color:theme.accent,fontWeight:'600',fontSize:14}}>{dayView === 'block' ? '切到时间轴' : '切到时间格'}</Text>
+          </Pressable>
+          {!pushed?<Text style={{fontSize:13,color:theme.muted}}>随手记录</Text>:null}
+        </View>
       )}
 
       <PlanSheet
@@ -397,9 +395,8 @@ export default function TimelineScreen() {
                 ['🗂️', '分类管理', () => openPage('/timelog-categories'), 'menu-categories'],
                 ['🏷️', '标签管理', () => openPage('/timelog-tags'), 'menu-tags'],
               ] as const
-            ).map(([icon, label, onPress, id]) => (
+            ).map(([, label, onPress, id]) => (
               <Pressable key={id} style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]} onPress={onPress} testID={id}>
-                <Text style={styles.menuIcon}>{icon}</Text>
                 <Text style={styles.menuText}>{label}</Text>
               </Pressable>
             ))}
@@ -462,23 +459,8 @@ const styles = StyleSheet.create({
   toastUndo: { color: '#CBB8EC', fontSize: fontSize.body, fontWeight: '800' },
   backText: { fontSize: fontSize.body, color: colors.purpleDark, fontWeight: '600' },
   subTitle: { fontSize: fontSize.pageTitle, fontWeight: '700', color: colors.textPrimary },
-  viewToggleFab: {
-    position: 'absolute',
-    right: spacing.lg,
-    bottom: spacing.lg,
-    width: 52,
-    height: 52,
-    borderRadius: 999,
-    backgroundColor: colors.purpleDark,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  viewToggleFabText: { color: '#fff', fontSize: 22 },
+  viewToggleBar: {position:'absolute',bottom:12,left:14,right:76,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  viewToggleLink: {paddingHorizontal:14,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:7},
   menuLayer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 20 },
   menu: {
     position: 'absolute',

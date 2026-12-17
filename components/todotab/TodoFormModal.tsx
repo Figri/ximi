@@ -98,7 +98,7 @@ export function TodoFormModal({ visible, item, initialDate, onClose, onSaved, on
       setCategoryId(item.category_id);
       setImportant(item.important);
       setContent(item.content);
-      const d = parseDateKey(item.date);
+      const d = item.inbox && initialDate ? initialDate : parseDateKey(item.date);
       setDateObj(d);
       setMonthStr(pad2(d.getMonth() + 1));
       setDayStr(pad2(d.getDate()));
@@ -171,6 +171,7 @@ export function TodoFormModal({ visible, item, initialDate, onClose, onSaved, on
     setError(null);
     const payload = {
       content: content.trim(),
+      ...(item?.inbox ? { inbox: false } : {}),
       category_id: categoryId,
       important,
       date: toDateKey(dateObj),

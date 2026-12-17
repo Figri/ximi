@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { loadItems as loadTodoItems } from '../todoLocal';
+import { loadItems as loadTodoItems, loadCompletions as loadTodoCompletions } from '../todoLocal';
 import { nextTodoOccurrence } from '../todo';
 import { loadItems as loadScheduleItems } from '../scheduleLocal';
 import { getPlaySession } from '../play';
@@ -268,9 +268,10 @@ async function upcomingReminders(now: Date): Promise<Reminder[]> {
   const out: Reminder[] = [];
   const horizon = now.getTime() + 36 * HOUR;
   try {
-    for (const item of await loadTodoItems()) {
+    const [todos, completions] = await Promise.all([loadTodoItems(), loadTodoCompletions()]);
+    for (const item of todos) {
       if (!item.reminder_enabled || !item.reminder_time) continue;
-      const at = nextTodoOccurrence(item, now);
+      const at = nextTodoOccurrence(item, now, completions);
       if (!at || at.getTime() > horizon) continue;
       out.push({ refKey: `todo:${item.id}:${at.toISOString()}`, id: `t${item.id.slice(0, 8)}`, content: item.content, at, kind: 'reminder', trigger: `你给「${item.content}」设了 ${hhmm(at)} 提醒` });
     }
